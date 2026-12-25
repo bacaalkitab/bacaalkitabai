@@ -603,24 +603,50 @@ function bfRenunganHTML() {
 <div id="sheet-slot"></div>
 <script>
 "use strict";
-/* Migrasi data dari alamat lama: salin highlight/bookmark/progres lama
-   (baca-firman-publik-v1) ke kunci baru hanya bila kunci baru belum berisi data.
-   Kunci lama tidak dihapus dan data baru yang sudah ada tidak ditimpa. */
+/* Migrasi data dari alamat lama: GABUNGKAN highlight/bookmark/progres lama
+   (baca-firman-publik-v1) ke kunci baru, walau kunci baru sudah berisi
+   plan/bookmark bawaan. Highlight dedup book+chapter+verse (yang baru menang),
+   progres dedup book+chapter, bookmark/plan/settings pakai yang baru bila ada.
+   Kunci lama tidak dihapus. */
 (function () {
   try {
     var oldRaw = window.localStorage.getItem("baca-firman-publik-v1");
     if (!oldRaw) return;
+    var oldS = JSON.parse(oldRaw);
+    if (!oldS || typeof oldS !== "object") return;
     var newRaw = window.localStorage.getItem("baca-firman-bacaalkitabai-v1");
-    var newIsEmpty = !newRaw || !newRaw.trim() || newRaw.trim() === "null" || newRaw.trim() === "{}";
-    if (!newIsEmpty) {
-      var parsed = JSON.parse(newRaw);
-      newIsEmpty = !!parsed && typeof parsed === "object" &&
-        (!Array.isArray(parsed.highlights) || parsed.highlights.length === 0) &&
-        !parsed.bookmark &&
-        (!Array.isArray(parsed.progress) || parsed.progress.length === 0) &&
-        !parsed.plan;
-    }
-    if (newIsEmpty) window.localStorage.setItem("baca-firman-bacaalkitabai-v1", oldRaw);
+    var newS = null;
+    try { newS = newRaw ? JSON.parse(newRaw) : null; } catch (e) { newS = null; }
+    if (!newS || typeof newS !== "object") newS = {};
+    if (newS._gabungPublik) return; // sudah pernah digabung: jangan hidupkan lagi yang dihapus
+    var merged = {};
+    Object.keys(oldS).forEach(function (k) { merged[k] = oldS[k]; });
+    Object.keys(newS).forEach(function (k) { merged[k] = newS[k]; });
+    var hMap = {}, highlights = [];
+    (Array.isArray(oldS.highlights) ? oldS.highlights : []).concat(
+      Array.isArray(newS.highlights) ? newS.highlights : []
+    ).forEach(function (h) {
+      if (!h || !h.book) return;
+      var key = h.book + "|" + h.chapter + "|" + h.verse;
+      if (!(key in hMap)) { hMap[key] = highlights.length; highlights.push(h); }
+      else highlights[hMap[key]] = h;
+    });
+    merged.highlights = highlights;
+    var pSeen = {}, progress = [];
+    (Array.isArray(oldS.progress) ? oldS.progress : []).concat(
+      Array.isArray(newS.progress) ? newS.progress : []
+    ).forEach(function (x) {
+      if (!x || !x.book) return;
+      var key = x.book + "|" + x.chapter;
+      if (!pSeen[key]) { pSeen[key] = true; progress.push(x); }
+    });
+    merged.progress = progress;
+    merged.bookmark = newS.bookmark || oldS.bookmark || null;
+    merged.plan = newS.plan || oldS.plan || null;
+    merged.settings = newS.settings || oldS.settings;
+    if (newS.focusTheme) merged.focusTheme = newS.focusTheme;
+    merged._gabungPublik = true;
+    window.localStorage.setItem("baca-firman-bacaalkitabai-v1", JSON.stringify(merged));
   } catch (e) { /* localStorage tidak tersedia: tetap bisa membaca */ }
 })();
 /* Teks Alkitab lengkap (Perjanjian Lama + Perjanjian Baru): Alkitab Yang Terbuka (AYT)
