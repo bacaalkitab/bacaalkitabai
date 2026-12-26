@@ -3100,17 +3100,38 @@ render();
       try {
         var data = JSON.parse(String(reader.result));
         if (!data || typeof data !== "object" || !("store" in data)) throw new Error("format");
-        if (!confirm("Pulihkan data dari file ini? Data Baca Firman yang ada di perangkat ini akan tertimpa.")) return;
-        if (data.store) localStorage.setItem(STORE_KEY, JSON.stringify(data.store));
-        var old = [];
-        for (var i = 0; i < localStorage.length; i++) {
-          var k = localStorage.key(i);
-          if (k && k.indexOf(PREFIX) === 0) old.push(k);
+        if (!confirm("Pulihkan data dari file ini? Highlight dan riwayat baca akan DIGABUNG dengan data yang sudah ada di perangkat ini (tidak ditimpa).")) return;
+        if (data.store) {
+          var cur = null;
+          try { cur = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e2) {}
+          if (!cur || typeof cur !== "object") cur = {};
+          var inc = data.store;
+          var merged = {};
+          Object.keys(inc).forEach(function (k) { merged[k] = inc[k]; });
+          Object.keys(cur).forEach(function (k) { merged[k] = cur[k]; });
+          var hMap = {}, highlights = [];
+          (Array.isArray(inc.highlights) ? inc.highlights : []).concat(Array.isArray(cur.highlights) ? cur.highlights : []).forEach(function (h) {
+            if (!h || !h.book) return;
+            var key = h.book + "|" + h.chapter + "|" + h.verse;
+            if (!hMap[key]) { hMap[key] = h; highlights.push(h); }
+            else { var i2 = highlights.indexOf(hMap[key]); hMap[key] = h; highlights[i2] = h; }
+          });
+          merged.highlights = highlights;
+          var pMap = {}, progress = [];
+          (Array.isArray(inc.progress) ? inc.progress : []).concat(Array.isArray(cur.progress) ? cur.progress : []).forEach(function (pr) {
+            if (!pr || !pr.book) return;
+            var key = pr.book + "|" + pr.chapter;
+            if (!pMap[key]) { pMap[key] = pr; progress.push(pr); }
+          });
+          merged.progress = progress;
+          if (!merged.bookmark && inc.bookmark) merged.bookmark = inc.bookmark;
+          if (!merged.plan && inc.plan) merged.plan = inc.plan;
+          localStorage.setItem(STORE_KEY, JSON.stringify(merged));
         }
-        old.forEach(function (k) { localStorage.removeItem(k); });
-        if (data.fitur && typeof data.fitur === "object") {
+        if (data.fitur && typeof data.fitur === "object" && Object.keys(data.fitur).length) {
           Object.keys(data.fitur).forEach(function (k) {
-            if (k.indexOf(PREFIX) === 0) localStorage.setItem(k, JSON.stringify(data.fitur[k]));
+            var nk = k.indexOf(PREFIX) === 0 ? k : PREFIX + k.replace(/^bf-fitur-[a-z0-9]+-/, "");
+            localStorage.setItem(nk, JSON.stringify(data.fitur[k]));
           });
         }
         msg("Data dipulihkan. Halaman dimuat ulang…");
